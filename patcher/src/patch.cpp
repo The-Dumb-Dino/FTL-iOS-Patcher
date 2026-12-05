@@ -263,7 +263,11 @@ void Pack(const fs::path &dir, const fs::path &files, const fs::path &out, const
 
     game::UpdateInfo(info, opt.simulator);
     std::map<std::string, Bytes> overrides;
-    if (!opt.bundleId.empty()) info["CFBundleIdentifier"] = opt.bundleId;
+    if (!opt.bundleId.empty())
+    {
+        info["CFBundleIdentifier"] = opt.bundleId;
+        game::AddOwnScheme(info, opt.bundleId);
+    }
     if (!opt.name.empty()) game::SetName(info, opt.name);
     if (!opt.icon.empty())
     {

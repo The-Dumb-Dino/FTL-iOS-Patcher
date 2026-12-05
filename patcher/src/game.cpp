@@ -73,6 +73,8 @@ void UpdateInfo(plist::Dict &info, bool simulator)
         {"UIApplicationShortcutItemTitle", "Settings"},
         {"UIApplicationShortcutItemIconSymbolName", "gearshape"},
     }};
+    // Other apps can start the game by its URL (ftl-ios://): a mod editor that wrote ftl.dat into Game Data (src/ios.m), say
+    info["CFBundleURLTypes"] = Array{Dict{{"CFBundleURLName", "ftl.launch"}, {"CFBundleURLSchemes", Array{"ftl-ios"}}}};
     info["DTSDKName"] = std::string(simulator ? "iphonesimulator" : "iphoneos") + SDK;
     info["DTPlatformVersion"] = SDK;
     if (simulator)
@@ -80,6 +82,17 @@ void UpdateInfo(plist::Dict &info, bool simulator)
         info["CFBundleSupportedPlatforms"] = Array{"iPhoneSimulator"};
         info["DTPlatformName"] = "iphonesimulator";
     }
+}
+
+void AddOwnScheme(plist::Dict &info, const std::string &bundleId)
+{
+    std::string scheme = "ftl-ios-";
+    for (char c : bundleId)
+    {
+        const char low = (c >= 'A' && c <= 'Z') ? char(c - 'A' + 'a') : c;
+        scheme += ((low >= 'a' && low <= 'z') || (low >= '0' && low <= '9') || low == '.' || low == '-') ? low : '-';
+    }
+    info["CFBundleURLTypes"] = plist::Array{plist::Dict{{"CFBundleURLName", "ftl.launch"}, {"CFBundleURLSchemes", plist::Array{"ftl-ios", scheme}}}};
 }
 
 void SetName(plist::Dict &info, const std::string &name)

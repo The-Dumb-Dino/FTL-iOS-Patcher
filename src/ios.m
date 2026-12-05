@@ -147,6 +147,85 @@ static void InstallResourcePath(void)
     IosLog(@"the game reads its data from %@", GameDataDir());
 }
 
+// ftl.dat as the game read it at the start. The game reads it only then: when another
+// app (a mod manager, Neutrino) replaces it while the game runs - and opens the game
+// with its address once it has - the game has to start again to use it, which iOS
+// doesn't let an app do by itself. So it's asked once it's in front again.
+static NSDictionary *gStartStat;
+
+static UIViewController *TopController(void)
+{
+    UIWindow *window = nil;
+    for (id s in UIApplication.sharedApplication.connectedScenes)
+    {
+        if (![s isKindOfClass:UIWindowScene.class]) continue;
+        for (UIWindow *w in [(UIWindowScene *)s windows])
+            if (w.isKeyWindow || !window) window = w;
+    }
+    UIViewController *vc = window.rootViewController;
+    while (vc.presentedViewController) vc = vc.presentedViewController;
+    return vc;
+}
+
+static void CheckGameData(void)
+{
+    static BOOL asked;
+    if (asked || !gGameDataReady || !gStartStat) return;
+    NSDictionary *now = StatOf(GameDataPath(@"ftl.dat"));
+    if (!now || [now isEqual:gStartStat]) return;
+    UIViewController *vc = TopController();
+    if (!vc) return;
+    asked = YES;
+    IosLog(@"ftl.dat in Documents was replaced while the game ran");
+    UIAlertController *a = [UIAlertController
+        alertControllerWithTitle:@"New Game Data"
+                         message:@"Another app replaced FTL's game data (ftl.dat). FTL reads it only when it starts: "
+                                 @"close FTL now and open it again to play with it."
+                  preferredStyle:UIAlertControllerStyleAlert];
+    [a addAction:[UIAlertAction actionWithTitle:@"Later" style:UIAlertActionStyleCancel handler:nil]];
+    [a addAction:[UIAlertAction actionWithTitle:@"Close FTL"
+                                          style:UIAlertActionStyleDefault
+                                        handler:^(UIAlertAction *x) {
+                                            fprintf(stderr, "[ftlios] closing for new game data\n");
+                                            _exit(0);  // the game saved when it went to the background
+                                        }]];
+    [vc presentViewController:a animated:YES completion:nil];
+}
+
+// Each time the app comes to the front (also when opened by its address, ftl-ios://).
+static void WatchGameData(void)
+{
+    static BOOL installed;
+    if (installed) return;
+    installed = YES;
+    [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidBecomeActiveNotification
+                                                    object:nil
+                                                     queue:NSOperationQueue.mainQueue
+                                                usingBlock:^(NSNotification *note) {
+                                                    // once the game's view is back
+                                                    dispatch_async(dispatch_get_main_queue(), ^{
+                                                        CheckGameData();
+                                                    });
+                                                }];
+}
+
+// Which app this is, for another app that chose this folder (a mod editor): sideloaded beside the App Store's FTL (or another
+// patched one) the bundle ID differs, and only "ftl-ios-<bundle id>" (patcher/src/game.cpp) starts this copy for sure.
+static void TellWhichApp(NSString *dir)
+{
+    NSString *scheme = @"ftl-ios";
+    for (NSDictionary *type in NSBundle.mainBundle.infoDictionary[@"CFBundleURLTypes"])
+        for (NSString *s in type[@"CFBundleURLSchemes"])
+            if ([s hasPrefix:@"ftl-ios-"]) scheme = s;
+    NSDictionary *which = @{
+        @"bundleId" : NSBundle.mainBundle.bundleIdentifier ?: @"",
+        @"name" : NSBundle.mainBundle.infoDictionary[@"CFBundleDisplayName"] ?: @"FTL",
+        @"scheme" : scheme
+    };
+    NSString *path = [dir stringByAppendingPathComponent:@".ftl-ios.plist"];
+    if (![[NSDictionary dictionaryWithContentsOfFile:path] isEqual:which]) [which writeToFile:path atomically:YES];
+}
+
 // Before the game opens anything: the copy exists and is up to date, and the mods'
 // images in it are fixed up (gamedata.c). Another app may have replaced it since the
 // last start, so it's fixed up again then.
@@ -203,7 +282,10 @@ void IosPrepareGameData(void)
             } writeToFile:statePath
                 atomically:YES];
         gGameDataReady = YES;
+        gStartStat = copyStat;
+        TellWhichApp(dir);
         InstallResourcePath();
+        WatchGameData();
     }
 }
 
